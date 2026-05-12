@@ -17,15 +17,15 @@
 package e2e
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap/zaptest"
 
-	"go.etcd.io/bbolt"
 	"go.etcd.io/etcd/server/v3/etcdserver/api/membership"
+	"go.etcd.io/etcd/server/v3/storage/backend"
 	"go.etcd.io/etcd/server/v3/storage/datadir"
 	"go.etcd.io/etcd/server/v3/storage/schema"
 	"go.etcd.io/etcd/tests/v3/framework/config"
@@ -109,7 +109,7 @@ func TestForceNewCluster_MemberCount(t *testing.T) {
 	require.NoError(t, m.Wait(t.Context()))
 
 	t.Log("Offline checking the member count")
-	members := mustReadMembersFromBoltDB(t, m.Config().DataDirPath)
+	members := mustReadMembersFromBackend(t, m.Config().DataDirPath)
 	require.Len(t, members, 1)
 }
 
@@ -178,26 +178,16 @@ func TestForceNewCluster_AddLearner_MemberCount(t *testing.T) {
 	}
 }
 
-func mustReadMembersFromBoltDB(t *testing.T, dataDir string) []*membership.Member {
-	dbPath := datadir.ToBackendFileName(dataDir)
-	db, err := bbolt.Open(dbPath, 0o400, &bbolt.Options{ReadOnly: true})
-	require.NoError(t, err)
-	defer func() {
-		require.NoError(t, db.Close())
-	}()
+func mustReadMembersFromBackend(t *testing.T, dataDir string) []*membership.Member {
+	basePath := datadir.ToBackendFileName(dataDir)
+	engine := backend.DetectBackendEngine(basePath)
+	be := backend.NewDefaultBackendForEngine(zaptest.NewLogger(t), basePath, engine)
+	defer be.Close()
 
-	var members []*membership.Member
-	_ = db.View(func(tx *bbolt.Tx) error {
-		b := tx.Bucket(schema.Members.Name())
-		_ = b.ForEach(func(k, v []byte) error {
-			m := membership.Member{}
-			err := json.Unmarshal(v, &m)
-			require.NoError(t, err)
-			members = append(members, &m)
-			return nil
-		})
-		return nil
-	})
-
+	memberMap, _ := schema.NewMembershipBackend(zaptest.NewLogger(t), be).MustReadMembersFromBackend()
+	members := make([]*membership.Member, 0, len(memberMap))
+	for _, m := range memberMap {
+		members = append(members, m)
+	}
 	return members
 }

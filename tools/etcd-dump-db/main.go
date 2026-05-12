@@ -18,14 +18,13 @@ import (
 	"fmt"
 	"log"
 	"os"
-	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"go.etcd.io/etcd/client/pkg/v3/fileutil"
+	"go.etcd.io/etcd/server/v3/storage/backend"
 )
 
 var (
@@ -84,8 +83,9 @@ func listBucketCommandFunc(_ *cobra.Command, args []string) {
 		log.Fatalf("Must provide at least 1 argument (got %v)", args)
 	}
 	dp := args[0]
-	if !strings.HasSuffix(dp, "db") {
-		dp = filepath.Join(snapDir(dp), "db")
+	_, engine, dp := resolveBackendArg(dp)
+	if engine == backend.BackendEnginePebble {
+		log.Fatalf("list-bucket does not support pebble backend: %q", dp)
 	}
 	if !fileutil.Exist(dp) {
 		log.Fatalf("%q does not exist", dp)
@@ -105,8 +105,9 @@ func iterateBucketCommandFunc(_ *cobra.Command, args []string) {
 		log.Fatalf("Must provide 2 arguments (got %v)", args)
 	}
 	dp := args[0]
-	if !strings.HasSuffix(dp, "db") {
-		dp = filepath.Join(snapDir(dp), "db")
+	_, engine, dp := resolveBackendArg(dp)
+	if engine == backend.BackendEnginePebble {
+		log.Fatalf("iterate-bucket does not support pebble backend: %q", dp)
 	}
 	if !fileutil.Exist(dp) {
 		log.Fatalf("%q does not exist", dp)
@@ -123,8 +124,9 @@ func scanKeysCommandFunc(_ *cobra.Command, args []string) {
 		log.Fatalf("Must provide 2 arguments (got %v)", args)
 	}
 	dp := args[0]
-	if !strings.HasSuffix(dp, "db") {
-		dp = filepath.Join(snapDir(dp), "db")
+	_, engine, dp := resolveBackendArg(dp)
+	if engine == backend.BackendEnginePebble {
+		log.Fatalf("scan-keys does not support pebble backend: %q", dp)
 	}
 	if !fileutil.Exist(dp) {
 		log.Fatalf("%q does not exist", dp)
@@ -144,9 +146,7 @@ func getHashCommandFunc(_ *cobra.Command, args []string) {
 		log.Fatalf("Must provide at least 1 argument (got %v)", args)
 	}
 	dp := args[0]
-	if !strings.HasSuffix(dp, "db") {
-		dp = filepath.Join(snapDir(dp), "db")
-	}
+	_, _, dp = resolveBackendArg(dp)
 	if !fileutil.Exist(dp) {
 		log.Fatalf("%q does not exist", dp)
 	}

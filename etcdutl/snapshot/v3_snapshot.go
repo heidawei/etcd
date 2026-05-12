@@ -89,12 +89,52 @@ type v3Manager struct {
 	initialMmapSize uint64
 }
 
+type snapshotFormat string
+
+const (
+	snapshotFormatBbolt  snapshotFormat = "bbolt"
+	snapshotFormatPebble snapshotFormat = "pebble"
+)
+
 // hasChecksum returns "true" if the file size "n"
 // has appended sha256 hash digest.
 func hasChecksum(n int64) bool {
 	// 512 is chosen because it's a minimum disk sector size
 	// smaller than (and multiplies to) OS page size in most systems
 	return (n % 512) == sha256.Size
+}
+
+func detectSnapshotFormat(path string) (snapshotFormat, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+
+	info, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	size := info.Size()
+	if hasChecksum(size) {
+		size -= sha256.Size
+	}
+	if size < 512 {
+		return snapshotFormatBbolt, nil
+	}
+
+	header := make([]byte, 512)
+	if _, err := io.ReadFull(io.NewSectionReader(f, 0, size), header); err != nil {
+		return "", err
+	}
+	if string(header[257:262]) == "ustar" {
+		return snapshotFormatPebble, nil
+	}
+	return snapshotFormatBbolt, nil
+}
+
+func errSnapshotFeatureUnsupported(format snapshotFormat, feature string) error {
+	return fmt.Errorf("snapshot %s does not support %s snapshots; this path depends on bbolt-specific file layout checks", feature, format)
 }
 
 // Save fetches snapshot from remote etcd server and saves data to target path.
@@ -117,6 +157,13 @@ type Status struct {
 func (s *v3Manager) Status(dbPath string) (ds Status, err error) {
 	if _, err = os.Stat(dbPath); err != nil {
 		return ds, err
+	}
+	format, err := detectSnapshotFormat(dbPath)
+	if err != nil {
+		return ds, err
+	}
+	if format == snapshotFormatPebble {
+		return ds, errSnapshotFeatureUnsupported(format, "status")
 	}
 
 	db, err := bolt.Open(dbPath, 0o400, &bolt.Options{ReadOnly: true})
@@ -254,6 +301,14 @@ type RestoreConfig struct {
 
 // Restore restores a new etcd data directory from given snapshot file.
 func (s *v3Manager) Restore(cfg RestoreConfig) error {
+	format, err := detectSnapshotFormat(cfg.SnapshotPath)
+	if err != nil {
+		return err
+	}
+	if format == snapshotFormatPebble {
+		return errSnapshotFeatureUnsupported(format, "restore")
+	}
+
 	pURLs, err := types.NewURLs(cfg.PeerURLs)
 	if err != nil {
 		return err

@@ -153,20 +153,34 @@ func mockMembersJSON(m []etcdserverpb.Member) string {
 func TestBootstrapBackend(t *testing.T) {
 	tests := []struct {
 		name                  string
+		backendEngine         string
 		prepareData           func(config.ServerConfig) error
 		expectedConsistentIdx uint64
+		expectedBeExist       bool
 		expectedError         error
 	}{
 		{
 			name:                  "bootstrap backend success: no data files",
+			backendEngine:         "bbolt",
 			prepareData:           nil,
 			expectedConsistentIdx: 0,
+			expectedBeExist:       false,
 			expectedError:         nil,
 		},
 		{
 			name:                  "bootstrap backend success: have data files and snapshot db file",
+			backendEngine:         "bbolt",
 			prepareData:           prepareData,
 			expectedConsistentIdx: 5,
+			expectedBeExist:       true,
+			expectedError:         nil,
+		},
+		{
+			name:                  "bootstrap backend success: pebble data dir exists",
+			backendEngine:         "pebble",
+			prepareData:           preparePebbleData,
+			expectedConsistentIdx: 7,
+			expectedBeExist:       true,
 			expectedError:         nil,
 		},
 		// TODO(ahrtr): add more test cases
@@ -181,6 +195,7 @@ func TestBootstrapBackend(t *testing.T) {
 				Name:                "demoNode",
 				DataDir:             dataDir,
 				BackendFreelistType: bolt.FreelistArrayType,
+				BackendEngine:       tt.backendEngine,
 				Logger:              zaptest.NewLogger(t),
 			}
 
@@ -206,6 +221,9 @@ func TestBootstrapBackend(t *testing.T) {
 
 			if backend.ci.ConsistentIndex() != tt.expectedConsistentIdx {
 				t.Errorf("expected consistent index: %d, got: %d", tt.expectedConsistentIdx, backend.ci.ConsistentIndex())
+			}
+			if backend.beExist != tt.expectedBeExist {
+				t.Errorf("expected beExist: %v, got: %v", tt.expectedBeExist, backend.beExist)
 			}
 		})
 	}
@@ -305,5 +323,12 @@ func createSnapshotAndBackendDB(cfg config.ServerConfig, snapshotTerm, snapshotI
 	be = serverstorage.OpenBackend(cfg, nil)
 	schema.CreateMetaBucket(be.BatchTx())
 	schema.UnsafeUpdateConsistentIndex(be.BatchTx(), 1, 1)
+	return be.Close()
+}
+
+func preparePebbleData(cfg config.ServerConfig) error {
+	be := serverstorage.OpenBackend(cfg, nil)
+	schema.CreateMetaBucket(be.BatchTx())
+	schema.UnsafeUpdateConsistentIndex(be.BatchTx(), 7, 2)
 	return be.Close()
 }

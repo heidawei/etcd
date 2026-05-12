@@ -227,8 +227,8 @@ func bootstrapSnapshot(cfg config.ServerConfig) *snap.Snapshotter {
 	return snap.New(cfg.Logger, cfg.SnapDir())
 }
 
-func bootstrapBackend(cfg config.ServerConfig, haveWAL bool) (backend *bootstrappedBackend, err error) {
-	beExist := fileutil.Exist(cfg.BackendPath())
+func bootstrapBackend(cfg config.ServerConfig, haveWAL bool) (bs *bootstrappedBackend, err error) {
+	beExist := fileutil.Exist(cfg.BackendDataPath())
 	ci := cindex.NewConsistentIndex(nil)
 	beHooks := serverstorage.NewBackendHooks(cfg.Logger, ci)
 	be := serverstorage.OpenBackend(cfg, beHooks)
@@ -270,13 +270,14 @@ func bootstrapBackend(cfg config.ServerConfig, haveWAL bool) (backend *bootstrap
 		}
 	}
 
-	return &bootstrappedBackend{
+	bs = &bootstrappedBackend{
 		beHooks:  beHooks,
 		be:       be,
 		ci:       ci,
 		beExist:  beExist,
 		snapshot: snapshot,
-	}, nil
+	}
+	return bs, nil
 }
 
 func maybeDefragBackend(cfg config.ServerConfig, be backend.Backend) error {
@@ -450,7 +451,7 @@ func recoverSnapshot(cfg config.ServerConfig, be backend.Backend, beExist bool, 
 			kvindex := ci.ConsistentIndex()
 			if kvindex < snapshot.Metadata.Index {
 				if kvindex != 0 {
-					return nil, be, fmt.Errorf("database file (%v index %d) does not match with snapshot (index %d)", cfg.BackendPath(), kvindex, snapshot.Metadata.Index)
+					return nil, be, fmt.Errorf("database file (%v index %d) does not match with snapshot (index %d)", cfg.BackendDataPath(), kvindex, snapshot.Metadata.Index)
 				}
 				cfg.Logger.Warn(
 					"consistent index was never saved",
@@ -472,7 +473,7 @@ func (c *bootstrappedCluster) Finalize(cfg config.ServerConfig, s *bootstrappedS
 	if s.wal.haveWAL {
 		c.cl.Recover(api.UpdateCapability)
 		if c.databaseFileMissing(s) {
-			bepath := cfg.BackendPath()
+			bepath := cfg.BackendDataPath()
 			os.RemoveAll(bepath)
 			return fmt.Errorf("database file (%v) of the backend is missing", bepath)
 		}

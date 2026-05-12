@@ -65,6 +65,7 @@ import (
 	lockpb "go.etcd.io/etcd/server/v3/etcdserver/api/v3lock/v3lockpb"
 	"go.etcd.io/etcd/server/v3/etcdserver/api/v3rpc"
 	"go.etcd.io/etcd/server/v3/features"
+	"go.etcd.io/etcd/server/v3/storage/backend"
 	"go.etcd.io/etcd/server/v3/verify"
 	framecfg "go.etcd.io/etcd/tests/v3/framework/config"
 	"go.etcd.io/etcd/tests/v3/framework/testutils"
@@ -1208,9 +1209,10 @@ func (m *Member) Close() {
 		// Avoid verification of the same file multiple times
 		// (that might not exist any longer)
 		verify.MustVerifyIfEnabled(verify.Config{
-			Logger:     m.Logger,
-			DataDir:    m.DataDir,
-			ExactIndex: false,
+			Logger:        m.Logger,
+			DataDir:       m.DataDir,
+			BackendEngine: backend.BackendEngine(m.ServerConfig.BackendEngine),
+			ExactIndex:    false,
 		})
 	}
 	m.Closed = true

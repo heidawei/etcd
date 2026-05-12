@@ -48,6 +48,14 @@ func NewDefaultTmpBackend(tb testing.TB) (backend.Backend, string) {
 	return NewTmpBackendFromCfg(tb, backend.DefaultBackendConfig(zaptest.NewLogger(tb)))
 }
 
+// NewTmpPebbleBackend creates a Pebble backend implementation for testing.
+func NewTmpPebbleBackend(tb testing.TB, batchInterval time.Duration, batchLimit int) (backend.Backend, string) {
+	bcfg := backend.DefaultBackendConfig(zaptest.NewLogger(tb))
+	bcfg.BatchInterval, bcfg.BatchLimit = batchInterval, batchLimit
+	bcfg.BackendEngine = backend.BackendEnginePebble
+	return NewTmpBackendFromCfg(tb, bcfg)
+}
+
 func Close(tb testing.TB, b backend.Backend) {
 	assert.NoError(tb, b.Close())
 }

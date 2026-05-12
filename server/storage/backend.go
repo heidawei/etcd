@@ -15,8 +15,11 @@
 package storage
 
 import (
+	"archive/tar"
 	"fmt"
+	"io"
 	"os"
+	"path/filepath"
 	"time"
 
 	"go.uber.org/zap"
@@ -45,6 +48,7 @@ func newBackend(cfg config.ServerConfig, hooks backend.Hooks) backend.Backend {
 		}
 	}
 	bcfg.BackendFreelistType = cfg.BackendFreelistType
+	bcfg.BackendEngine = backend.BackendEngine(cfg.BackendEngine)
 	bcfg.Logger = cfg.Logger
 	if cfg.QuotaBackendBytes > 0 && cfg.QuotaBackendBytes != DefaultQuotaBytes {
 		// permit 10% excess over quota for disarm
@@ -61,15 +65,74 @@ func OpenSnapshotBackend(cfg config.ServerConfig, ss *snap.Snapshotter, snapshot
 	if err != nil {
 		return nil, fmt.Errorf("failed to find database snapshot file (%w)", err)
 	}
+
+	if cfg.BackendEngine == "pebble" {
+		return openPebbleSnapshotBackend(cfg, snapPath, hooks)
+	}
+
 	if err := os.Rename(snapPath, cfg.BackendPath()); err != nil {
 		return nil, fmt.Errorf("failed to rename database snapshot file (%w)", err)
 	}
 	return OpenBackend(cfg, hooks), nil
 }
 
+func openPebbleSnapshotBackend(cfg config.ServerConfig, tarPath string, hooks *BackendHooks) (backend.Backend, error) {
+	pebbleDir := backend.PebbleDBPath(cfg.BackendPath())
+	os.RemoveAll(pebbleDir)
+
+	if err := extractTar(tarPath, pebbleDir); err != nil {
+		return nil, fmt.Errorf("failed to extract pebble snapshot tar (%w)", err)
+	}
+	os.Remove(tarPath)
+
+	return OpenBackend(cfg, hooks), nil
+}
+
+func extractTar(tarPath, destDir string) error {
+	f, err := os.Open(tarPath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	tr := tar.NewReader(f)
+	for {
+		header, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return err
+		}
+
+		target := filepath.Join(destDir, header.Name)
+
+		switch header.Typeflag {
+		case tar.TypeDir:
+			if err := os.MkdirAll(target, 0o755); err != nil {
+				return err
+			}
+		case tar.TypeReg:
+			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+				return err
+			}
+			outFile, err := os.Create(target)
+			if err != nil {
+				return err
+			}
+			if _, err := io.Copy(outFile, tr); err != nil {
+				outFile.Close()
+				return err
+			}
+			outFile.Close()
+		}
+	}
+	return nil
+}
+
 // OpenBackend returns a backend using the current etcd db.
 func OpenBackend(cfg config.ServerConfig, hooks backend.Hooks) backend.Backend {
-	fn := cfg.BackendPath()
+	fn := cfg.BackendDataPath()
 
 	now, beOpened := time.Now(), make(chan backend.Backend)
 	go func() {

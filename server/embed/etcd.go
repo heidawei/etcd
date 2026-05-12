@@ -49,6 +49,7 @@ import (
 	"go.etcd.io/etcd/server/v3/etcdserver/api/rafthttp"
 	"go.etcd.io/etcd/server/v3/features"
 	"go.etcd.io/etcd/server/v3/storage"
+	"go.etcd.io/etcd/server/v3/storage/backend"
 	"go.etcd.io/etcd/server/v3/verify"
 )
 
@@ -202,6 +203,7 @@ func StartEtcd(inCfg *Config) (e *Etcd, err error) {
 		QuotaBackendBytes:                 cfg.QuotaBackendBytes,
 		BackendBatchLimit:                 cfg.BackendBatchLimit,
 		BackendFreelistType:               backendFreelistType,
+		BackendEngine:                     cfg.BackendEngine,
 		BackendBatchInterval:              cfg.BackendBatchInterval,
 		MaxTxnOps:                         cfg.MaxTxnOps,
 		MaxRequestBytes:                   cfg.MaxRequestBytes,
@@ -423,9 +425,10 @@ func (e *Etcd) Close() {
 	defer func() {
 		lg.Info("closed etcd server", fields...)
 		verify.MustVerifyIfEnabled(verify.Config{
-			Logger:     lg,
-			DataDir:    e.cfg.Dir,
-			ExactIndex: false,
+			Logger:        lg,
+			DataDir:       e.cfg.Dir,
+			BackendEngine: backend.BackendEngine(e.cfg.BackendEngine),
+			ExactIndex:    false,
 		})
 		lg.Sync()
 	}()

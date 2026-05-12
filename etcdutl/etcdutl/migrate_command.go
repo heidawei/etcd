@@ -122,8 +122,10 @@ func (c *migrateConfig) finalize() error {
 }
 
 func migrateCommandFunc(c *migrateConfig) error {
-	dbPath := datadir.ToBackendFileName(c.dataDir)
-	be := backend.NewDefaultBackend(GetLogger(), dbPath, backend.WithTimeout(FlockTimeout))
+	be, _, _, err := openBackendFromArg(GetLogger(), c.dataDir, backend.WithTimeout(FlockTimeout))
+	if err != nil {
+		return err
+	}
 	defer be.Close()
 
 	tx := be.BatchTx()

@@ -17,8 +17,6 @@ package etcdutl
 import (
 	"encoding/binary"
 	"fmt"
-	"path/filepath"
-	"strings"
 
 	"github.com/spf13/cobra"
 	"go.uber.org/zap"
@@ -26,10 +24,8 @@ import (
 	bolt "go.etcd.io/bbolt"
 	"go.etcd.io/etcd/api/v3/authpb"
 	"go.etcd.io/etcd/api/v3/mvccpb"
-	"go.etcd.io/etcd/client/pkg/v3/fileutil"
 	"go.etcd.io/etcd/server/v3/lease/leasepb"
 	"go.etcd.io/etcd/server/v3/storage/backend"
-	"go.etcd.io/etcd/server/v3/storage/datadir"
 	"go.etcd.io/etcd/server/v3/storage/mvcc"
 	"go.etcd.io/etcd/server/v3/storage/schema"
 )
@@ -77,16 +73,12 @@ func NewHashCommand() *cobra.Command {
 
 func listBucketCommandFunc(_ *cobra.Command, args []string) {
 	lg := GetLogger()
-	dp := args[0]
-	if !strings.HasSuffix(dp, "db") {
-		dp = filepath.Join(datadir.ToSnapDir(dp), "db")
+	_, engine, dataPath := resolveBackendArg(args[0])
+	if engine == backend.BackendEnginePebble {
+		lg.Fatal("list-bucket does not support pebble backend; use commands that operate through the backend API instead", zap.String("path", dataPath))
 	}
 
-	if !fileutil.Exist(dp) {
-		lg.Fatal("db file not exist", zap.String("path", dp))
-	}
-
-	bts, err := getBuckets(dp)
+	bts, err := getBuckets(dataPath)
 	if err != nil {
 		lg.Fatal("Failed to get buckets", zap.Error(err))
 	}
@@ -113,15 +105,12 @@ func getBuckets(dbPath string) (buckets []string, err error) {
 
 func iterateBucketCommandFunc(_ *cobra.Command, args []string) {
 	lg := GetLogger()
-	dp := args[0]
-	if !strings.HasSuffix(dp, "db") {
-		dp = filepath.Join(datadir.ToSnapDir(dp), "db")
-	}
-	if !fileutil.Exist(dp) {
-		lg.Fatal("db file not exist", zap.String("path", dp))
+	_, engine, dataPath := resolveBackendArg(args[0])
+	if engine == backend.BackendEnginePebble {
+		lg.Fatal("iterate-bucket does not support pebble backend; use commands that operate through the backend API instead", zap.String("path", dataPath))
 	}
 	bucket := args[1]
-	err := iterateBucket(dp, bucket, iterateBucketLimit, iterateBucketDecode)
+	err := iterateBucket(dataPath, bucket, iterateBucketLimit, iterateBucketDecode)
 	if err != nil {
 		lg.Fatal("Failed to iterate bucket", zap.Error(err))
 	}
@@ -223,8 +212,6 @@ func iterateBucket(dbPath, bucket string, limit uint64, decode bool) (err error)
 
 		// iterate in reverse order (use First() and Next() for ascending order)
 		for k, v := c.Last(); k != nil; k, v = c.Prev() {
-			// TODO: remove sensitive information
-			// (https://github.com/etcd-io/etcd/issues/7620)
 			if dec, ok := decoders[bucket]; decode && ok {
 				dec(k, v)
 			} else {
@@ -244,23 +231,20 @@ func iterateBucket(dbPath, bucket string, limit uint64, decode bool) (err error)
 
 func getHashCommandFunc(_ *cobra.Command, args []string) {
 	lg := GetLogger()
-	dp := args[0]
-	if !strings.HasSuffix(dp, "db") {
-		dp = filepath.Join(datadir.ToSnapDir(dp), "db")
-	}
-	if !fileutil.Exist(dp) {
-		lg.Fatal("db file not exist", zap.String("path", dp))
-	}
+	_, _, dataPath := resolveBackendArg(args[0])
 
-	hash, err := getHash(dp)
+	hash, err := getHash(args[0])
 	if err != nil {
 		lg.Fatal("failed to get hash", zap.Error(err))
 	}
-	fmt.Printf("db path: %s\nHash: %d\n", dp, hash)
+	fmt.Printf("db path: %s\nHash: %d\n", dataPath, hash)
 }
 
 func getHash(dbPath string) (hash uint32, err error) {
-	b := backend.NewDefaultBackend(zap.NewNop(), dbPath, backend.WithTimeout(FlockTimeout))
+	b, _, _, err := openBackendFromArg(zap.NewNop(), dbPath, backend.WithTimeout(FlockTimeout))
+	if err != nil {
+		return 0, err
+	}
 	defer b.Close()
 	return b.Hash(schema.DefaultIgnores)
 }

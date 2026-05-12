@@ -21,7 +21,6 @@ import (
 
 	"go.etcd.io/etcd/pkg/v3/cobrautl"
 	"go.etcd.io/etcd/server/v3/storage/backend"
-	"go.etcd.io/etcd/server/v3/storage/datadir"
 )
 
 var defragDataDir string
@@ -48,10 +47,10 @@ func defragCommandFunc(cmd *cobra.Command, args []string) {
 }
 
 func DefragData(dataDir string) error {
-	b := backend.NewDefaultBackend(
-		GetLogger(),
-		datadir.ToBackendFileName(dataDir),
-		backend.WithTimeout(FlockTimeout))
+	b, _, _, err := openBackendFromArg(GetLogger(), dataDir, backend.WithTimeout(FlockTimeout))
+	if err != nil {
+		return err
+	}
 	defer b.Close()
 
 	return b.Defrag()

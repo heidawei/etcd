@@ -49,6 +49,12 @@ func NewSnapshotCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "snapshot <subcommand>",
 		Short: "Manages etcd node snapshots",
+		Long: `Manages offline etcd snapshot files.
+
+The etcdutl snapshot subcommands currently support bbolt snapshot files for
+status inspection and restore. Pebble snapshot files are detected and rejected
+with an explicit unsupported error because these paths depend on bbolt-specific
+file layout checks.`,
 	}
 	cmd.AddCommand(NewSnapshotRestoreCommand())
 	cmd.AddCommand(newSnapshotStatusCommand())
@@ -58,9 +64,12 @@ func NewSnapshotCommand() *cobra.Command {
 func newSnapshotStatusCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "status <filename>",
-		Short: "Gets backend snapshot status of a given file",
+		Short: "Gets status of a bbolt backend snapshot file",
 		Long: `When --write-out is set to simple, this command prints out comma-separated status lists for each endpoint.
 The items in the lists are hash, revision, total keys, total size.
+
+This command currently supports bbolt snapshot files only. Pebble snapshot files
+return an explicit unsupported error.
 `,
 		Run: SnapshotStatusCommandFunc,
 	}
@@ -69,8 +78,13 @@ The items in the lists are hash, revision, total keys, total size.
 func NewSnapshotRestoreCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "restore <filename> --data-dir {output dir} [options]",
-		Short: "Restores an etcd member snapshot to an etcd directory",
-		Run:   snapshotRestoreCommandFunc,
+		Short: "Restores a bbolt etcd member snapshot to an etcd directory",
+		Long: `Restores an etcd member from an offline snapshot file into a new data directory.
+
+This command currently supports bbolt snapshot files only. Pebble snapshot files
+return an explicit unsupported error because restore depends on bbolt-specific
+snapshot layout handling.`,
+		Run: snapshotRestoreCommandFunc,
 	}
 	cmd.Flags().StringVar(&restoreDataDir, "data-dir", "", "Path to the output data directory")
 	cmd.Flags().StringVar(&restoreWALDir, "wal-dir", "", "Path to the WAL directory (use --data-dir if none given)")

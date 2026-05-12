@@ -35,6 +35,10 @@ type Config struct {
 	// DataDir is a root directory where the data being verified are stored.
 	DataDir string
 
+	// BackendEngine identifies the backend storage engine used in DataDir.
+	// Empty means the default bbolt backend.
+	BackendEngine backend.BackendEngine
+
 	// ExactIndex requires consistent_index in backend exactly match the last committed WAL entry.
 	// Usually backend's consistent_index needs to be <= WAL.commit, but for backups the match
 	// is expected to be exact.
@@ -54,7 +58,8 @@ func Verify(cfg Config) (retErr error) {
 		lg = zap.NewNop()
 	}
 
-	if !fileutil.Exist(datadir.ToBackendFileName(cfg.DataDir)) {
+	backendPath := backend.DataPath(datadir.ToBackendFileName(cfg.DataDir), cfg.BackendEngine)
+	if !fileutil.Exist(backendPath) {
 		lg.Info("verification skipped due to non exist db file")
 		return nil
 	}
@@ -74,7 +79,10 @@ func Verify(cfg Config) (retErr error) {
 		}
 	}()
 
-	be := backend.NewDefaultBackend(lg, datadir.ToBackendFileName(cfg.DataDir))
+	bcfg := backend.DefaultBackendConfig(lg)
+	bcfg.Path = datadir.ToBackendFileName(cfg.DataDir)
+	bcfg.BackendEngine = cfg.BackendEngine
+	be := backend.New(bcfg)
 	defer be.Close()
 
 	snapshot, hardstate, err := validateWAL(cfg)

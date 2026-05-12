@@ -153,6 +153,9 @@ type BackendConfig struct {
 
 	// Hooks are getting executed during lifecycle of Backend's transactions.
 	Hooks Hooks
+
+	// BackendEngine selects the storage engine. Defaults to "bbolt".
+	BackendEngine BackendEngine
 }
 
 type BackendConfigOption func(*BackendConfig)
@@ -167,7 +170,12 @@ func DefaultBackendConfig(lg *zap.Logger) BackendConfig {
 }
 
 func New(bcfg BackendConfig) Backend {
-	return newBackend(bcfg)
+	switch bcfg.BackendEngine {
+	case BackendEnginePebble:
+		return newPebbleBackend(bcfg)
+	default:
+		return newBackend(bcfg)
+	}
 }
 
 func WithMmapSize(size uint64) BackendConfigOption {
@@ -183,13 +191,18 @@ func WithTimeout(timeout time.Duration) BackendConfigOption {
 }
 
 func NewDefaultBackend(lg *zap.Logger, path string, opts ...BackendConfigOption) Backend {
+	return NewDefaultBackendForEngine(lg, path, BackendEngineBBolt, opts...)
+}
+
+func NewDefaultBackendForEngine(lg *zap.Logger, path string, engine BackendEngine, opts ...BackendConfigOption) Backend {
 	bcfg := DefaultBackendConfig(lg)
 	bcfg.Path = path
+	bcfg.BackendEngine = engine
 	for _, opt := range opts {
 		opt(&bcfg)
 	}
 
-	return newBackend(bcfg)
+	return New(bcfg)
 }
 
 func newBackend(bcfg BackendConfig) *backend {

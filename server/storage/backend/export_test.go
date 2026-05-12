@@ -14,7 +14,11 @@
 
 package backend
 
-import bolt "go.etcd.io/bbolt"
+import (
+	"sync/atomic"
+
+	bolt "go.etcd.io/bbolt"
+)
 
 func DbFromBackendForTest(b Backend) *bolt.DB {
 	return b.(*backend).db
@@ -25,5 +29,24 @@ func DefragLimitForTest() int {
 }
 
 func CommitsForTest(b Backend) int64 {
-	return b.(*backend).Commits()
+	switch v := b.(type) {
+	case *backend:
+		return v.Commits()
+	case *pebbleBackend:
+		return atomic.LoadInt64(&v.commits)
+	default:
+		panic("unknown backend type")
+	}
+}
+
+func PebblePersistedPrefixesForTest(b Backend) map[string]byte {
+	pb, ok := b.(*pebbleBackend)
+	if !ok {
+		panic("backend is not pebble")
+	}
+	out := make(map[string]byte, len(pb.persistedPrefixes))
+	for k, v := range pb.persistedPrefixes {
+		out[k] = v
+	}
+	return out
 }

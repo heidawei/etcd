@@ -17,7 +17,6 @@ package integration
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -178,8 +177,8 @@ func TestV3CorruptAlarm(t *testing.T) {
 
 	// Corrupt member 0 by modifying backend offline.
 	clus.Members[0].Stop(t)
-	fp := filepath.Join(clus.Members[0].DataDir, "member", "snap", "db")
-	be := backend.NewDefaultBackend(lg, fp)
+	basePath := clus.Members[0].BackendPath()
+	be := backend.NewDefaultBackendForEngine(lg, basePath, backend.BackendEngine(clus.Members[0].BackendEngine))
 	s := mvcc.NewStore(lg, be, nil, mvcc.StoreConfig{})
 	// NOTE: cluster_proxy mode with namespacing won't set 'k', but namespace/'k'.
 	s.Put([]byte("abc"), []byte("def"), 0)
@@ -275,9 +274,9 @@ func TestV3CorruptAlarmWithLeaseCorrupted(t *testing.T) {
 
 	// Corrupt member 2 by modifying backend lease bucket offline.
 	clus.Members[2].Stop(t)
-	fp := filepath.Join(clus.Members[2].DataDir, "member", "snap", "db")
 	bcfg := backend.DefaultBackendConfig(lg)
-	bcfg.Path = fp
+	bcfg.Path = clus.Members[2].BackendPath()
+	bcfg.BackendEngine = backend.BackendEngine(clus.Members[2].BackendEngine)
 	be := backend.New(bcfg)
 
 	olpb := leasepb.Lease{ID: int64(1), TTL: 60}

@@ -16,6 +16,7 @@ package snapshot
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
@@ -29,6 +30,7 @@ import (
 	"go.etcd.io/etcd/api/v3/etcdserverpb"
 	"go.etcd.io/etcd/server/v3/embed"
 	"go.etcd.io/etcd/server/v3/etcdserver"
+	"go.etcd.io/etcd/server/v3/storage/backend"
 	"go.etcd.io/etcd/server/v3/storage/mvcc"
 	"go.etcd.io/etcd/server/v3/storage/schema"
 )
@@ -217,6 +219,25 @@ func TestSnapshotStatusTotalKey(t *testing.T) {
 	}
 }
 
+func TestSnapshotStatusRejectsPebbleSnapshot(t *testing.T) {
+	snapshotPath := createPebbleSnapshotFile(t)
+	_, err := NewV3(zap.NewNop()).Status(snapshotPath)
+	require.ErrorContains(t, err, "snapshot status does not support pebble snapshots")
+}
+
+func TestSnapshotRestoreRejectsPebbleSnapshot(t *testing.T) {
+	snapshotPath := createPebbleSnapshotFile(t)
+	err := NewV3(zap.NewNop()).Restore(RestoreConfig{
+		SnapshotPath:        snapshotPath,
+		Name:                "default",
+		OutputDataDir:       filepath.Join(t.TempDir(), "restore.etcd"),
+		PeerURLs:            []string{"http://127.0.0.1:2380"},
+		InitialCluster:      "default=http://127.0.0.1:2380",
+		InitialClusterToken: "etcd-cluster",
+	})
+	require.ErrorContains(t, err, "snapshot restore does not support pebble snapshots")
+}
+
 // insertKeys insert `numKeys` number of keys of `valueSize` size into a running etcd server.
 func insertKeys(t *testing.T, numKeys, valueSize int) func(*etcdserver.EtcdServer) {
 	t.Helper()
@@ -257,4 +278,25 @@ func createDB(t *testing.T, generateContent func(*etcdserver.EtcdServer)) string
 	generateContent(etcd.Server)
 
 	return filepath.Join(cfg.Dir, "member", "snap", "db")
+}
+
+func createPebbleSnapshotFile(t *testing.T) string {
+	t.Helper()
+
+	basePath := filepath.Join(t.TempDir(), "snapshot.db")
+	be := backend.NewDefaultBackendForEngine(zap.NewNop(), basePath, backend.BackendEnginePebble)
+	schema.CreateMetaBucket(be.BatchTx())
+	be.ForceCommit()
+	defer be.Close()
+
+	snapshotPath := filepath.Join(t.TempDir(), "snapshot.db")
+	f, err := os.Create(snapshotPath)
+	require.NoError(t, err)
+	defer f.Close()
+
+	snap := be.Snapshot()
+	defer snap.Close()
+	_, err = snap.WriteTo(f)
+	require.NoError(t, err)
+	return snapshotPath
 }

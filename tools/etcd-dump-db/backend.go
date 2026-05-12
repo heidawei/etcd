@@ -168,7 +168,9 @@ func iterateBucket(dbPath, bucket string, limit uint64, decode bool) (err error)
 }
 
 func getHash(dbPath string) (hash uint32, err error) {
-	b := backend.NewDefaultBackend(zap.NewNop(), dbPath)
+	basePath, engine, _ := resolveBackendArg(dbPath)
+	b := backend.NewDefaultBackendForEngine(zap.NewNop(), basePath, engine)
+	defer b.Close()
 	return b.Hash(schema.DefaultIgnores)
 }
 

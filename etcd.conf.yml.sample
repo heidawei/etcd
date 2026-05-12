@@ -22,6 +22,9 @@ election-timeout: 1000
 # default quota.
 quota-backend-bytes: 0
 
+# Backend storage engine type. Supported values: "bbolt", "pebble".
+backend-engine: bbolt
+
 # List of comma separated URLs to listen on for peer traffic.
 listen-peer-urls: http://localhost:2380
 

@@ -93,6 +93,26 @@ func TestCalculateHashKV(t *testing.T) {
 			expectError:     false,
 		},
 		{
+			name: "pebble database with data",
+			setupFunc: func(t *testing.T) (string, func()) {
+				tempDir := t.TempDir()
+				dbPath := filepath.Join(tempDir, "test_with_data_pebble.db")
+
+				b := backend.NewDefaultBackendForEngine(zap.NewNop(), dbPath, backend.BackendEnginePebble)
+				st := mvcc.NewStore(zap.NewNop(), b, &lease.FakeLessor{}, mvcc.StoreConfig{})
+				st.Put([]byte("test-key"), []byte("test-value"), 1)
+				st.Close()
+				b.Close()
+
+				return dbPath, func() {}
+			},
+			revision:        0,
+			expectedHash:    645561629,
+			expectedRev:     2,
+			expectedCompact: -1,
+			expectError:     false,
+		},
+		{
 			name: "invalid revision",
 			setupFunc: func(t *testing.T) (string, func()) {
 				tempDir := t.TempDir()

@@ -185,7 +185,8 @@ func TestEtctlutlMigrate(t *testing.T) {
 					require.NoError(t, err)
 				}
 
-				be := backend.NewDefaultBackend(lg, filepath.Join(memberDataDir, "member/snap/db"))
+				basePath := filepath.Join(memberDataDir, "member/snap/db")
+				be := backend.NewDefaultBackendForEngine(lg, basePath, backend.DetectBackendEngine(basePath))
 				ver := schema.ReadStorageVersion(be.ReadTx())
 				assert.Equal(t, tc.expectStorageVersion, ver)
 				be.Close()
